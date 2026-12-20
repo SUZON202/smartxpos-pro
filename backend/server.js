@@ -8,13 +8,22 @@ import batchRoutes from "./routes/batchRoutes.js";
 import errorHandler from "./middleware/errorMiddleware.js";
 
 dotenv.config();
-connectDB();
 
 const app = express();
 
 app.use(cors());
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
+
+// Ensure DB is connected before handling API requests on Vercel serverless
+app.use(async (req, res, next) => {
+  try {
+    await connectDB();
+    next();
+  } catch (err) {
+    next(err);
+  }
+});
 
 app.get("/", (req, res) => {
   res.json({ success: true, message: "SmartxPOS Pro API is running" });
