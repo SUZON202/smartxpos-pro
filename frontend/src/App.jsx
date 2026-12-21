@@ -5,6 +5,7 @@ import toast from 'react-hot-toast';
 import AppRouter from './routes/AppRouter';
 import DashboardLayout from './layouts/DashboardLayout';
 import { CurrencyProvider } from './context/CurrencyContext';
+import { StoreProvider } from './context/StoreContext';
 import Home from './pages/Home';
 import About from './pages/About';
 import FeaturesPlans from './pages/FeaturesPlans';
@@ -21,7 +22,8 @@ import WhatsAppSupportButton from './components/WhatsAppSupportButton';
 import ProductWalkthroughModal from './components/ProductWalkthroughModal';
 import { initialProducts, recentSales } from './data/mockData';
 
-const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
+const RAW_API = (import.meta.env.VITE_API_URL || 'http://localhost:5000').replace(/\/+$/, '');
+const API_BASE = RAW_API.endsWith('/api') ? RAW_API : `${RAW_API}/api`;
 const WHATSAPP_NUMBER =
   import.meta.env.VITE_WHATSAPP_NUMBER || '8801700000000';
 
@@ -348,7 +350,6 @@ export default function App() {
     }
   }, [customers]);
 
-  // Complete POS Sale -> Sync Backend MongoDB + Sales + Products Stock + FEFO Batches + Customer Due & Loyalty
   const handleCompleteSale = async (saleRecord, cartItemsOrUpdatedProducts) => {
     const grandTotal = toSafeNum(saleRecord?.grandTotal ?? saleRecord?.total, 0);
     const discount = toSafeNum(saleRecord?.discount, 0);
@@ -362,7 +363,6 @@ export default function App() {
       ? cartItemsOrUpdatedProducts
       : [];
 
-    // Send checkout to MongoDB backend if cart items have valid Mongo ObjectIds
     const backendReadyItems = soldItems
       .map((item) => {
         const candidateId = item._id || item.productId || item.id;
@@ -432,7 +432,6 @@ export default function App() {
       setSales((prev) => [normalizedSaleRecord, ...prev]);
     }
 
-    // 1. Update Product Catalog Stock
     if (Array.isArray(cartItemsOrUpdatedProducts)) {
       const looksLikeUpdatedProducts = cartItemsOrUpdatedProducts.some(
         (item) => item && typeof item.stock === 'number' && !('qty' in item)
@@ -465,7 +464,6 @@ export default function App() {
       );
     }
 
-    // 2. Deduct Pharmacy Batches using FEFO (Earliest Expiry Date First)
     if (soldItems.length > 0) {
       setBatches((prevBatches) => {
         const nextBatches = prevBatches.map((b) => ({ ...b }));
@@ -502,7 +500,6 @@ export default function App() {
       });
     }
 
-    // 3. Sync Customer Due Balance & Loyalty Points
     const earnedPoints = Math.round(grandTotal * 2);
 
     if (saleRecord?.customerId || saleRecord?.customerName) {
@@ -538,7 +535,6 @@ export default function App() {
     setActiveReceipt(normalizedSaleRecord);
   };
 
-  // Batches Handlers (Synced with Products & MongoDB)
   const handleAddBatch = async (newBatch) => {
     setBatches((prev) => [newBatch, ...prev]);
 
@@ -641,7 +637,6 @@ export default function App() {
     setBatches((prev) => prev.filter((b) => b.id !== batchId));
   };
 
-  // Customer Handlers
   const handleAddCustomer = (newCustomer) => {
     setCustomers((prev) => [newCustomer, ...prev]);
   };
@@ -696,7 +691,6 @@ export default function App() {
     setCustomers((prev) => prev.filter((c) => c.id !== customerId));
   };
 
-  // Existing Product & Purchase Handlers
   const handleAddProduct = async (newProduct) => {
     setProducts((prev) => [newProduct, ...prev]);
 
@@ -790,128 +784,130 @@ export default function App() {
 
   return (
     <CurrencyProvider defaultCurrency="USD" bdtRate={120}>
-      <AppRouter>
-        <Toaster position="top-right" />
-        <DashboardLayout
-          activeTab={activeTab}
-          setActiveTab={setActiveTab}
-          onSelectTab={setActiveTab}
-          storeMode={storeMode}
-          setStoreMode={setStoreMode}
-          onChangeStoreMode={setStoreMode}
-          siteName="SmartxPOS Pro"
-          siteLogo=""
-          onOpenAdminDemo={() => setActiveTab('pos')}
-          onOpenWalkthrough={() => setWalkthroughOpen(true)}
-          onResetDemo={handleResetDemoState}
-        >
-          {activeTab === 'home' && (
-            <Home
-              onNavigate={setActiveTab}
-              onChangeMode={setStoreMode}
-              onOpenAdminDemo={() => setActiveTab('pos')}
-              storeMode={storeMode}
-              siteName="SmartxPOS Pro"
-              siteLogo=""
-            />
-          )}
+      <StoreProvider>
+        <AppRouter>
+          <Toaster position="top-right" />
+          <DashboardLayout
+            activeTab={activeTab}
+            setActiveTab={setActiveTab}
+            onSelectTab={setActiveTab}
+            storeMode={storeMode}
+            setStoreMode={setStoreMode}
+            onChangeStoreMode={setStoreMode}
+            siteName="SmartxPOS Pro"
+            siteLogo=""
+            onOpenAdminDemo={() => setActiveTab('pos')}
+            onOpenWalkthrough={() => setWalkthroughOpen(true)}
+            onResetDemo={handleResetDemoState}
+          >
+            {activeTab === 'home' && (
+              <Home
+                onNavigate={setActiveTab}
+                onChangeMode={setStoreMode}
+                onOpenAdminDemo={() => setActiveTab('pos')}
+                storeMode={storeMode}
+                siteName="SmartxPOS Pro"
+                siteLogo=""
+              />
+            )}
 
-          {activeTab === 'about' && (
-            <About
-              onNavigate={setActiveTab}
-              storeMode={storeMode}
-              siteName="SmartxPOS Pro"
-            />
-          )}
+            {activeTab === 'about' && (
+              <About
+                onNavigate={setActiveTab}
+                storeMode={storeMode}
+                siteName="SmartxPOS Pro"
+              />
+            )}
 
-          {activeTab === 'features' && (
-            <FeaturesPlans onNavigate={setActiveTab} />
-          )}
+            {activeTab === 'features' && (
+              <FeaturesPlans onNavigate={setActiveTab} />
+            )}
 
-          {activeTab === 'faq' && <FaqHelp />}
+            {activeTab === 'faq' && <FaqHelp />}
 
-          {activeTab === 'contact' && <Contact />}
+            {activeTab === 'contact' && <Contact />}
 
-          {activeTab === 'dashboard' && (
-            <Dashboard
-              products={products}
-              sales={sales}
-              batches={batches}
-              customers={customers}
-              storeMode={storeMode}
-              onNavigate={setActiveTab}
-            />
-          )}
+            {activeTab === 'dashboard' && (
+              <Dashboard
+                products={products}
+                sales={sales}
+                batches={batches}
+                customers={customers}
+                storeMode={storeMode}
+                onNavigate={setActiveTab}
+              />
+            )}
 
-          {activeTab === 'pos' && (
-            <POSCounter
-              products={products}
-              customers={customers}
-              storeMode={storeMode}
-              onCompleteSale={handleCompleteSale}
-              onSaleCompleted={handleCompleteSale}
-            />
-          )}
+            {activeTab === 'pos' && (
+              <POSCounter
+                products={products}
+                customers={customers}
+                storeMode={storeMode}
+                onCompleteSale={handleCompleteSale}
+                onSaleCompleted={handleCompleteSale}
+              />
+            )}
 
-          {activeTab === 'products' && (
-            <Products
-              products={products}
-              storeMode={storeMode}
-              onAddProduct={handleAddProduct}
-              onAdjustStock={handleAdjustStock}
-              onTransferStock={handleTransferStock}
-            />
-          )}
+            {activeTab === 'products' && (
+              <Products
+                products={products}
+                storeMode={storeMode}
+                onAddProduct={handleAddProduct}
+                onAdjustStock={handleAdjustStock}
+                onTransferStock={handleTransferStock}
+              />
+            )}
 
-          {activeTab === 'batches' && (
-            <BatchesExpiry
-              products={products}
-              batches={batches}
-              storeMode={storeMode}
-              onAddBatch={handleAddBatch}
-              onDispenseBatch={handleDispenseBatch}
-              onDeleteBatch={handleDeleteBatch}
-            />
-          )}
+            {activeTab === 'batches' && (
+              <BatchesExpiry
+                products={products}
+                batches={batches}
+                storeMode={storeMode}
+                onAddBatch={handleAddBatch}
+                onDispenseBatch={handleDispenseBatch}
+                onDeleteBatch={handleDeleteBatch}
+              />
+            )}
 
-          {activeTab === 'customers' && (
-            <CustomersDue
-              customers={customers}
-              storeMode={storeMode}
-              onAddCustomer={handleAddCustomer}
-              onCollectDue={handleCollectCustomerDue}
-              onRedeemPoints={handleRedeemCustomerPoints}
-              onDeleteCustomer={handleDeleteCustomer}
-            />
-          )}
+            {activeTab === 'customers' && (
+              <CustomersDue
+                customers={customers}
+                storeMode={storeMode}
+                onAddCustomer={handleAddCustomer}
+                onCollectDue={handleCollectCustomerDue}
+                onRedeemPoints={handleRedeemCustomerPoints}
+                onDeleteCustomer={handleDeleteCustomer}
+              />
+            )}
 
-          {['purchases', 'reports', 'settings'].includes(activeTab) && (
-            <OperationsHub
-              activeTab={activeTab}
-              products={products}
-              sales={sales}
-              customers={customers}
-              batches={batches}
-              storeMode={storeMode}
-              onReceivePurchase={handleReceivePurchase}
-              onResetDemo={handleResetDemoState}
-            />
-          )}
-        </DashboardLayout>
+            {['purchases', 'reports', 'settings'].includes(activeTab) && (
+              <OperationsHub
+                activeTab={activeTab}
+                products={products}
+                sales={sales}
+                customers={customers}
+                batches={batches}
+                storeMode={storeMode}
+                onReceivePurchase={handleReceivePurchase}
+                onResetDemo={handleResetDemoState}
+              />
+            )}
+          </DashboardLayout>
 
-        <ReceiptModal
-          receipt={activeReceipt}
-          onClose={() => setActiveReceipt(null)}
-        />
+          <ReceiptModal
+            receipt={activeReceipt}
+            onClose={() => setActiveReceipt(null)}
+          />
 
-        <ProductWalkthroughModal
-          isOpen={walkthroughOpen}
-          onClose={() => setWalkthroughOpen(false)}
-          onSelectTab={setActiveTab}
-        />
+          <ProductWalkthroughModal
+            isOpen={walkthroughOpen}
+            onClose={() => setWalkthroughOpen(false)}
+            onSelectTab={setActiveTab}
+          />
 
-        <WhatsAppSupportButton phoneNumber={WHATSAPP_NUMBER} />
-      </AppRouter>
+          <WhatsAppSupportButton phoneNumber={WHATSAPP_NUMBER} />
+        </AppRouter>
+      </StoreProvider>
     </CurrencyProvider>
   );
 }

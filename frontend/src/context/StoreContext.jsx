@@ -1,7 +1,8 @@
 import React, { createContext, useContext, useEffect, useMemo, useState } from "react";
 import axios from "axios";
 
-const API_BASE = import.meta.env.VITE_API_URL || "http://localhost:5000/api";
+const RAW_API = (import.meta.env.VITE_API_URL || "http://localhost:5000").replace(/\/+$/, "");
+const API_BASE = RAW_API.endsWith("/api") ? RAW_API : `${RAW_API}/api`;
 const STORAGE_KEY = "smartxpos_pro_shared_state_v1";
 
 const defaultBatches = [
@@ -304,7 +305,6 @@ export const getDaysRemaining = (expiryDateStr) => {
   return Math.ceil(diffMs / (1000 * 60 * 60 * 24));
 };
 
-// Map MongoDB backend product -> Frontend UI format
 const mapBackendProduct = (p) => ({
   id: p._id,
   _id: p._id,
@@ -322,7 +322,6 @@ const mapBackendProduct = (p) => ({
   reorderLevel: Number(p.lowStockAlert ?? 10),
 });
 
-// Map MongoDB backend batch -> Frontend UI format
 const mapBackendBatch = (b) => ({
   id: b._id,
   _id: b._id,
@@ -340,7 +339,6 @@ const mapBackendBatch = (b) => ({
   status: b.status || "active",
 });
 
-// Map MongoDB backend sale -> Frontend UI format
 const mapBackendSale = (s) => ({
   id: s._id,
   invoiceNumber: s.invoiceNumber,
@@ -415,7 +413,6 @@ export function StoreProvider({ children }) {
   const [activeRole, setActiveRole] = useState(initial.activeRole);
   const [isBackendConnected, setIsBackendConnected] = useState(false);
 
-  // Sync live data from MongoDB backend on load
   const fetchFromBackend = async () => {
     try {
       const [prodRes, batchRes, salesRes] = await Promise.all([
@@ -470,7 +467,6 @@ export function StoreProvider({ children }) {
     return rolePermissions.allowedTabs.includes(tabId);
   };
 
-  // Sync product stock from matching batches (saves to MongoDB backend first, falls back to local)
   const addBatchToStore = async (batchInput) => {
     const batchNo = batchInput.batchNumber.trim().toUpperCase();
     const medName = batchInput.medicineName.trim();
@@ -572,7 +568,6 @@ export function StoreProvider({ children }) {
     return newBatch;
   };
 
-  // Pick FEFO stock from a specific batch and sync with product catalog
   const dispenseBatchStock = (batchId, qtyToPick = 1) => {
     const targetBatch = batches.find((b) => b.id === batchId);
     if (!targetBatch || targetBatch.stockQty <= 0) return null;
@@ -609,7 +604,6 @@ export function StoreProvider({ children }) {
     setBatches((prev) => prev.filter((b) => b.id !== batchId));
   };
 
-  // Customer management
   const addCustomerToStore = ({ name, phone, segment, openingDue, openingPoints }) => {
     const dueVal = Math.max(0, Number(openingDue) || 0);
     const ptsVal = Math.max(0, parseInt(openingPoints, 10) || 0);
@@ -709,7 +703,6 @@ export function StoreProvider({ children }) {
     setCustomers((prev) => prev.filter((c) => c.id !== customerId));
   };
 
-  // Complete POS checkout: send to MongoDB backend first, fallback to local
   const completeSaleTransaction = async ({
     cartItems,
     discount,
@@ -760,7 +753,6 @@ export function StoreProvider({ children }) {
       console.warn("Checkout API failed, falling back to local:", err.message);
     }
 
-    // 1. Deduct from catalog stock
     setProducts((prev) =>
       prev.map((prod) => {
         const bought = cartItems.find((c) => c.id === prod.id);
@@ -772,7 +764,6 @@ export function StoreProvider({ children }) {
       })
     );
 
-    // 2. Deduct from matching pharmacy batches using FEFO (earliest expiry first)
     setBatches((prev) => {
       const nextBatches = prev.map((b) => ({ ...b }));
 
@@ -802,7 +793,6 @@ export function StoreProvider({ children }) {
       return nextBatches;
     });
 
-    // 3. Update customer due balance, totalSpend & loyalty points
     const earnedPoints = Math.round(grandTotal * 2);
     const isDueSale = paymentMethod === "Due / Credit";
 
