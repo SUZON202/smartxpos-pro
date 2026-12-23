@@ -2,20 +2,34 @@ import jwt from "jsonwebtoken";
 
 export function verifyToken(req, res, next) {
   const authHeader = req.headers.authorization || "";
-  const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7) : null;
+  const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : null;
 
   if (!token) {
-    if (process.env.ALLOW_DEMO_FALLBACK === "true") {
-      req.user = { role: "admin", storeId: req.headers["x-store-id"] || "default" };
-      return next();
-    }
     return res.status(401).json({ message: "Unauthorized: missing token" });
   }
 
+  const secret = process.env.JWT_SECRET;
+  if (!secret) {
+    return res.status(500).json({ message: "Server configuration error: JWT_SECRET missing" });
+  }
+
   try {
-    const secret = process.env.JWT_SECRET || "dev-secret-change-in-prod";
-    const decoded = jwt.verify(token, secret);
-    req.user = decoded;
+    const decoded = jwt.verify(token, secret, { algorithms: ["HS256"] });
+    const storeId = decoded?.storeId || req.headers["x-store-id"];
+
+    if (!decoded?.sub && !decoded?.id) {
+      return res.status(401).json({ message: "Unauthorized: invalid token subject" });
+    }
+
+    if (!storeId) {
+      return res.status(403).json({ message: "Forbidden: missing store scope" });
+    }
+
+    req.user = {
+      id: decoded.sub || decoded.id,
+      role: decoded.role,
+      storeId: String(storeId),
+    };
     return next();
   } catch {
     return res.status(401).json({ message: "Unauthorized: invalid token" });
