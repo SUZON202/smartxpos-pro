@@ -6,15 +6,19 @@ import {
   updateProduct,
   deleteProduct,
 } from "../controllers/productController.js";
+import { verifyToken, authorizeRoles } from "../middleware/authMiddleware.js";
 
 const router = express.Router();
 
-router.route("/").get(getProducts).post(createProduct);
+router
+  .route("/")
+  .get(verifyToken, getProducts)
+  .post(verifyToken, authorizeRoles("admin", "cashier"), createProduct);
 
 router
   .route("/:id")
-  .get(getProductById)
-  .put(updateProduct)
-  .delete(deleteProduct);
+  .get(verifyToken, getProductById)
+  .put(verifyToken, authorizeRoles("admin", "cashier"), updateProduct)
+  .delete(verifyToken, authorizeRoles("admin"), deleteProduct);
 
 export default router;
