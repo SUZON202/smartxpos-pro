@@ -4,6 +4,33 @@ import axios from "axios";
 const RAW_API = (import.meta.env.VITE_API_URL || "http://localhost:5000").replace(/\/+$/, "");
 const API_BASE = RAW_API.endsWith("/api") ? RAW_API : `${RAW_API}/api`;
 const STORAGE_KEY = "smartxpos_pro_shared_state_v1";
+const TOKEN_STORAGE_KEY = "smartxpos_token";
+const USER_STORAGE_KEY = "smartxpos_user";
+
+const getStoredToken = () => {
+  try {
+    return (
+      localStorage.getItem(TOKEN_STORAGE_KEY) ||
+      localStorage.getItem("token") ||
+      ""
+    ).trim();
+  } catch {
+    return "";
+  }
+};
+
+const apiClient = axios.create({
+  baseURL: API_BASE,
+});
+
+apiClient.interceptors.request.use((config) => {
+  const token = getStoredToken();
+  if (token) {
+    config.headers = config.headers || {};
+    config.headers.Authorization = `Bearer ${token}`;
+  }
+  return config;
+});
 
 const defaultBatches = [
   {
@@ -411,14 +438,67 @@ export function StoreProvider({ children }) {
   const [branches, setBranches] = useState(initial.branches);
   const [activeBranch, setActiveBranch] = useState(initial.activeBranch);
   const [activeRole, setActiveRole] = useState(initial.activeRole);
+  const [authToken, setAuthToken] = useState(() => getStoredToken());
+  const [authUser, setAuthUser] = useState(() => {
+    try {
+      const raw = localStorage.getItem(USER_STORAGE_KEY);
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  });
   const [isBackendConnected, setIsBackendConnected] = useState(false);
 
-  const fetchFromBackend = async () => {
+  const clearAuthSession = () => {
     try {
+      localStorage.removeItem(TOKEN_STORAGE_KEY);
+      localStorage.removeItem("token");
+      localStorage.removeItem(USER_STORAGE_KEY);
+    } catch {
+      // Ignore storage errors
+    }
+    setAuthToken("");
+    setAuthUser(null);
+    setIsBackendConnected(false);
+  };
+
+  const loginToBackend = async (email, password) => {
+    const res = await apiClient.post("/auth/login", { email, password });
+    const { token, user } = res.data || {};
+    if (!token) {
+      throw new Error("No token returned from login");
+    }
+    try {
+      localStorage.setItem(TOKEN_STORAGE_KEY, token);
+      if (user) {
+        localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(user));
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    setAuthToken(token);
+    setAuthUser(user || null);
+    await fetchFromBackend(token);
+    return res.data;
+  };
+
+  const logoutFromBackend = () => {
+    clearAuthSession();
+  };
+
+  const fetchFromBackend = async (explicitToken = "") => {
+    const token = (explicitToken || authToken || getStoredToken()).trim();
+    if (!token) {
+      setIsBackendConnected(false);
+      return;
+    }
+
+    try {
+      const headers = { Authorization: `Bearer ${token}` };
       const [prodRes, batchRes, salesRes] = await Promise.all([
-        axios.get(`${API_BASE}/products`),
-        axios.get(`${API_BASE}/batches`),
-        axios.get(`${API_BASE}/pos/sales`),
+        apiClient.get("/products", { headers }),
+        apiClient.get("/batches", { headers }),
+        apiClient.get("/pos/sales", { headers }),
       ]);
 
       if (prodRes.data?.success && Array.isArray(prodRes.data.data)) {
@@ -432,14 +512,22 @@ export function StoreProvider({ children }) {
       }
       setIsBackendConnected(true);
     } catch (err) {
+      if (err?.response?.status === 401) {
+        clearAuthSession();
+        return;
+      }
       console.warn("Backend API not reachable, using local data:", err.message);
       setIsBackendConnected(false);
     }
   };
 
   useEffect(() => {
-    fetchFromBackend();
-  }, []);
+    if (!authToken) {
+      setIsBackendConnected(false);
+      return;
+    }
+    fetchFromBackend(authToken);
+  }, [authToken]);
 
   useEffect(() => {
     try {
@@ -476,39 +564,45 @@ export function StoreProvider({ children }) {
     const expiryDate = batchInput.expiryDate || "2027-06-30";
     const unit = batchInput.unit || "Strip";
 
-    try {
-      let existingProduct = products.find(
-        (p) => p.name.trim().toLowerCase() === medName.toLowerCase() && p._id
-      );
+    if (getStoredToken()) {
+      try {
+        let existingProduct = products.find(
+          (p) => p.name.trim().toLowerCase() === medName.toLowerCase() && p._id
+        );
 
-      if (!existingProduct) {
-        const prodCreate = await axios.post(`${API_BASE}/products`, {
-          name: medName,
-          sku: `MED-${Date.now().toString().slice(-6)}`,
-          barcode: `890${String(Date.now()).slice(-10)}`,
-          category: "medicine",
-          unit,
+        if (!existingProduct) {
+          const prodCreate = await apiClient.post("/products", {
+            name: medName,
+            sku: `MED-${Date.now().toString().slice(-6)}`,
+            barcode: `890${String(Date.now()).slice(-10)}`,
+            category: "medicine",
+            unit,
+            costPrice: cost,
+            sellingPrice: mrp,
+            stockQty: 0,
+            isPharmacyItem: true,
+          });
+          existingProduct = mapBackendProduct(prodCreate.data.data);
+        }
+
+        const batchRes = await apiClient.post("/batches", {
+          productId: existingProduct._id || existingProduct.id,
+          batchNumber: batchNo,
+          expiryDate,
+          quantity: qty,
           costPrice: cost,
           sellingPrice: mrp,
-          stockQty: 0,
-          isPharmacyItem: true,
         });
-        existingProduct = mapBackendProduct(prodCreate.data.data);
+
+        await fetchFromBackend();
+        return mapBackendBatch(batchRes.data.data);
+      } catch (err) {
+        if (err?.response?.status === 401) {
+          clearAuthSession();
+        } else {
+          console.warn("Falling back to local batch add:", err.message);
+        }
       }
-
-      const batchRes = await axios.post(`${API_BASE}/batches`, {
-        productId: existingProduct._id || existingProduct.id,
-        batchNumber: batchNo,
-        expiryDate,
-        quantity: qty,
-        costPrice: cost,
-        sellingPrice: mrp,
-      });
-
-      await fetchFromBackend();
-      return mapBackendBatch(batchRes.data.data);
-    } catch (err) {
-      console.warn("Falling back to local batch add:", err.message);
     }
 
     const newBatch = {
@@ -732,25 +826,31 @@ export function StoreProvider({ children }) {
       "Due / Credit": "due",
     };
 
-    try {
-      const apiRes = await axios.post(`${API_BASE}/pos/checkout`, {
-        items: cartItems.map((item) => ({
-          productId: item._id || item.id,
-          quantity: item.qty,
-          unitPrice: item.price,
-        })),
-        discountAmount: validDiscount,
-        taxAmount: 0,
-        paidAmount: paymentMethod === "Due / Credit" ? 0 : grandTotal,
-        paymentMethod: methodMap[paymentMethod] || "cash",
-        customerName: resolvedCustomerName,
-        customerPhone: matchedCustomer?.phone || "",
-      });
+    if (getStoredToken()) {
+      try {
+        const apiRes = await apiClient.post("/pos/checkout", {
+          items: cartItems.map((item) => ({
+            productId: item._id || item.id,
+            quantity: item.qty,
+            unitPrice: item.price,
+          })),
+          discountAmount: validDiscount,
+          taxAmount: 0,
+          paidAmount: paymentMethod === "Due / Credit" ? 0 : grandTotal,
+          paymentMethod: methodMap[paymentMethod] || "cash",
+          customerName: resolvedCustomerName,
+          customerPhone: matchedCustomer?.phone || "",
+        });
 
-      await fetchFromBackend();
-      return mapBackendSale(apiRes.data.data);
-    } catch (err) {
-      console.warn("Checkout API failed, falling back to local:", err.message);
+        await fetchFromBackend();
+        return mapBackendSale(apiRes.data.data);
+      } catch (err) {
+        if (err?.response?.status === 401) {
+          clearAuthSession();
+        } else {
+          console.warn("Checkout API failed, falling back to local:", err.message);
+        }
+      }
     }
 
     setProducts((prev) =>
@@ -852,7 +952,9 @@ export function StoreProvider({ children }) {
     setBranches(defaultBranches);
     setActiveBranch("Main Store");
     setActiveRole("Admin");
-    fetchFromBackend();
+    if (getStoredToken()) {
+      fetchFromBackend();
+    }
   };
 
   const value = {
@@ -867,6 +969,10 @@ export function StoreProvider({ children }) {
     setActiveRole,
     rolePermissions,
     canAccessTab,
+    authToken,
+    authUser,
+    loginToBackend,
+    logoutFromBackend,
     isBackendConnected,
     refreshStore: fetchFromBackend,
     addBatchToStore,
