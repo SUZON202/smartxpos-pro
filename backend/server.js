@@ -2,6 +2,7 @@ import express from "express";
 import cors from "cors";
 import dotenv from "dotenv";
 import connectDB from "./config/db.js";
+import authRoutes from "./routes/authRoutes.js";
 import productRoutes from "./routes/productRoutes.js";
 import posRoutes from "./routes/posRoutes.js";
 import batchRoutes from "./routes/batchRoutes.js";
@@ -29,6 +30,7 @@ app.get("/", (req, res) => {
   res.json({ success: true, message: "SmartxPOS Pro API is running" });
 });
 
+app.use("/api/auth", authRoutes);
 app.use("/api/products", productRoutes);
 app.use("/api/pos", posRoutes);
 app.use("/api/batches", batchRoutes);

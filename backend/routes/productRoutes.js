@@ -12,12 +12,12 @@ const router = express.Router();
 
 router
   .route("/")
-  .get(verifyToken, getProducts)
+  .get(verifyToken, authorizeRoles("admin", "cashier"), getProducts)
   .post(verifyToken, authorizeRoles("admin", "cashier"), createProduct);
 
 router
   .route("/:id")
-  .get(verifyToken, getProductById)
+  .get(verifyToken, authorizeRoles("admin", "cashier"), getProductById)
   .put(verifyToken, authorizeRoles("admin", "cashier"), updateProduct)
   .delete(verifyToken, authorizeRoles("admin"), deleteProduct);
 

@@ -2,6 +2,12 @@ import mongoose from "mongoose";
 
 const batchSchema = new mongoose.Schema(
   {
+    storeId: {
+      type: String,
+      required: [true, "Store ID is required"],
+      trim: true,
+      index: true,
+    },
     product: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Product",
@@ -44,11 +50,11 @@ const batchSchema = new mongoose.Schema(
   }
 );
 
-// Prevent duplicate batch numbers for the same product
-batchSchema.index({ product: 1, batchNumber: 1 }, { unique: true });
+// Prevent duplicate batch numbers for the same product within a store
+batchSchema.index({ storeId: 1, product: 1, batchNumber: 1 }, { unique: true });
 
-// Optimize FEFO (First Expired, First Out) queries
-batchSchema.index({ product: 1, status: 1, expiryDate: 1 });
+// Optimize FEFO (First Expired, First Out) queries per store
+batchSchema.index({ storeId: 1, product: 1, status: 1, expiryDate: 1 });
 
 // Auto-update status based on quantity and expiryDate when saving
 batchSchema.pre("save", function (next) {

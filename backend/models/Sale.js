@@ -46,10 +46,15 @@ const saleItemSchema = new mongoose.Schema(
 
 const saleSchema = new mongoose.Schema(
   {
+    storeId: {
+      type: String,
+      required: [true, "Store ID is required"],
+      trim: true,
+      index: true,
+    },
     invoiceNumber: {
       type: String,
       required: [true, "Invoice number is required"],
-      unique: true,
       trim: true,
       index: true,
     },
@@ -115,7 +120,9 @@ const saleSchema = new mongoose.Schema(
   }
 );
 
-saleSchema.index({ createdAt: -1 });
+// Unique invoice number per store
+saleSchema.index({ storeId: 1, invoiceNumber: 1 }, { unique: true });
+saleSchema.index({ storeId: 1, createdAt: -1 });
 
 const Sale = mongoose.model("Sale", saleSchema);
 

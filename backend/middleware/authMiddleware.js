@@ -15,10 +15,16 @@ export function verifyToken(req, res, next) {
 
   try {
     const decoded = jwt.verify(token, secret, { algorithms: ["HS256"] });
-    const storeId = decoded?.storeId || req.headers["x-store-id"];
+    const subjectId = decoded?.sub || decoded?.id;
+    const storeId = decoded?.storeId;
+    const role = decoded?.role;
 
-    if (!decoded?.sub && !decoded?.id) {
+    if (!subjectId) {
       return res.status(401).json({ message: "Unauthorized: invalid token subject" });
+    }
+
+    if (!role) {
+      return res.status(401).json({ message: "Unauthorized: missing token role" });
     }
 
     if (!storeId) {
@@ -26,8 +32,8 @@ export function verifyToken(req, res, next) {
     }
 
     req.user = {
-      id: decoded.sub || decoded.id,
-      role: decoded.role,
+      id: String(subjectId),
+      role: String(role),
       storeId: String(storeId),
     };
     return next();

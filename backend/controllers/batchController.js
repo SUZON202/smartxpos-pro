@@ -1,10 +1,18 @@
+import mongoose from "mongoose";
 import Batch from "../models/Batch.js";
 import Product from "../models/Product.js";
 
-// @desc    Add a new batch to a product & increase stock
+const isValidObjectId = (id) => mongoose.Types.ObjectId.isValid(id);
+
+// @desc    Add a new batch to a product & increase stock (scoped to storeId)
 // @route   POST /api/batches
 export const createBatch = async (req, res, next) => {
   try {
+    const storeId = req.user?.storeId;
+    if (!storeId) {
+      return res.status(403).json({ success: false, message: "Missing store scope" });
+    }
+
     const {
       productId,
       batchNumber,
@@ -14,7 +22,7 @@ export const createBatch = async (req, res, next) => {
       costPrice,
       sellingPrice,
       status,
-    } = req.body;
+    } = req.body || {};
 
     if (!productId || !batchNumber || !expiryDate || quantity === undefined) {
       return res.status(400).json({
@@ -23,7 +31,11 @@ export const createBatch = async (req, res, next) => {
       });
     }
 
-    const product = await Product.findById(productId);
+    if (!isValidObjectId(productId)) {
+      return res.status(400).json({ success: false, message: "Invalid productId" });
+    }
+
+    const product = await Product.findOne({ _id: productId, storeId });
     if (!product) {
       return res.status(404).json({
         success: false,
@@ -32,7 +44,7 @@ export const createBatch = async (req, res, next) => {
     }
 
     const qty = Number(quantity);
-    if (Number.isNaN(qty) || qty <= 0) {
+    if (!Number.isFinite(qty) || qty <= 0) {
       return res.status(400).json({
         success: false,
         message: "Quantity must be greater than 0",
@@ -47,51 +59,67 @@ export const createBatch = async (req, res, next) => {
       });
     }
 
-    const computedStatus =
-      status || (parsedExpiry < new Date() ? "expired" : "active");
+    const allowedStatuses = new Set(["active", "expired", "depleted"]);
+    const safeStatus =
+      status && allowedStatuses.has(status)
+        ? status
+        : parsedExpiry < new Date()
+        ? "expired"
+        : "active";
 
     const batch = await Batch.create({
+      storeId,
       product: product._id,
-      batchNumber,
-      manufactureDate,
+      batchNumber: String(batchNumber).trim(),
+      manufactureDate: manufactureDate ? new Date(manufactureDate) : undefined,
       expiryDate: parsedExpiry,
       quantity: qty,
-      costPrice: costPrice ?? product.costPrice,
-      sellingPrice: sellingPrice ?? product.sellingPrice,
-      status: computedStatus,
+      costPrice: costPrice !== undefined ? Math.max(0, Number(costPrice)) : product.costPrice,
+      sellingPrice:
+        sellingPrice !== undefined ? Math.max(0, Number(sellingPrice)) : product.sellingPrice,
+      status: safeStatus,
     });
 
-    await Product.findByIdAndUpdate(product._id, {
-      $inc: { stockQty: qty },
-    });
+    await Product.findOneAndUpdate(
+      { _id: product._id, storeId },
+      { $inc: { stockQty: qty } }
+    );
 
-    res.status(201).json({
+    return res.status(201).json({
       success: true,
       data: batch,
     });
   } catch (error) {
-    next(error);
+    return next(error);
   }
 };
 
-// @desc    Get all batches (optional filter by productId, status, or expiringWithinDays)
+// @desc    Get all batches scoped to storeId
 // @route   GET /api/batches
 export const getBatches = async (req, res, next) => {
   try {
+    const storeId = req.user?.storeId;
+    if (!storeId) {
+      return res.status(403).json({ success: false, message: "Missing store scope" });
+    }
+
     const { productId, status, expiringWithinDays } = req.query;
-    const filter = {};
+    const filter = { storeId };
 
     if (productId) {
+      if (!isValidObjectId(productId)) {
+        return res.status(400).json({ success: false, message: "Invalid productId" });
+      }
       filter.product = productId;
     }
 
-    if (status) {
-      filter.status = status;
+    if (status && ["active", "expired", "depleted"].includes(String(status))) {
+      filter.status = String(status);
     }
 
     if (expiringWithinDays) {
       const days = Number(expiringWithinDays);
-      if (!Number.isNaN(days) && days > 0) {
+      if (Number.isFinite(days) && days > 0) {
         const now = new Date();
         const futureDate = new Date();
         futureDate.setDate(now.getDate() + days);
@@ -103,12 +131,12 @@ export const getBatches = async (req, res, next) => {
       .populate("product", "name sku barcode category isPharmacyItem")
       .sort({ expiryDate: 1 });
 
-    res.status(200).json({
+    return res.status(200).json({
       success: true,
       count: batches.length,
       data: batches,
     });
   } catch (error) {
-    next(error);
+    return next(error);
   }
 };

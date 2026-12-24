@@ -2,6 +2,12 @@ import mongoose from "mongoose";
 
 const productSchema = new mongoose.Schema(
   {
+    storeId: {
+      type: String,
+      required: [true, "Store ID is required"],
+      trim: true,
+      index: true,
+    },
     name: {
       type: String,
       required: [true, "Product name is required"],
@@ -10,7 +16,6 @@ const productSchema = new mongoose.Schema(
     sku: {
       type: String,
       required: [true, "SKU is required"],
-      unique: true,
       trim: true,
       uppercase: true,
     },
@@ -67,6 +72,9 @@ const productSchema = new mongoose.Schema(
     timestamps: true,
   }
 );
+
+// Unique SKU per store
+productSchema.index({ storeId: 1, sku: 1 }, { unique: true });
 
 productSchema.pre("save", function (next) {
   if (!this.isPharmacyItem && this.requiresPrescription) {
