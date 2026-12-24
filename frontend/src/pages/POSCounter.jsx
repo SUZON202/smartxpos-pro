@@ -154,13 +154,13 @@ export default function POSCounter({
       ? "Pharmacy"
       : product.category || "Retail";
 
+    let feedback = `Added ${product.name}${product.barcode ? ` (${product.barcode})` : ""} to bill.`;
+
     setCart((prev) => {
       const existing = prev.find((c) => getItemId(c) === resolvedId);
       if (existing) {
         if (existing.qty >= availableStock) {
-          setStatusMessage(
-            `Max stock (${availableStock} ${product.unit || "pcs"}) reached for ${product.name}.`
-          );
+          feedback = `Max stock (${availableStock} ${product.unit || "pcs"}) reached for ${product.name}.`;
           return prev;
         }
         return prev.map((c) =>
@@ -194,9 +194,7 @@ export default function POSCounter({
       ];
     });
 
-    setStatusMessage(
-      `Added ${product.name}${product.barcode ? ` (${product.barcode})` : ""} to bill.`
-    );
+    setStatusMessage(feedback);
   };
 
   const handleBarcodeSubmit = (e) => {
@@ -220,6 +218,7 @@ export default function POSCounter({
   };
 
   const updateCartQty = (id, delta) => {
+    let stockNotice = "";
     setCart((prev) =>
       prev
         .map((item) => {
@@ -227,15 +226,16 @@ export default function POSCounter({
           const nextQty = item.qty + delta;
           if (nextQty <= 0) return null;
           if (nextQty > item.maxStock) {
-            setStatusMessage(
-              `Only ${item.maxStock} ${item.unit || "pcs"} available in stock.`
-            );
+            stockNotice = `Only ${item.maxStock} ${item.unit || "pcs"} available in stock.`;
             return item;
           }
           return { ...item, qty: nextQty };
         })
         .filter(Boolean)
     );
+    if (stockNotice) {
+      setStatusMessage(stockNotice);
+    }
   };
 
   const removeCartItem = (id) => {
@@ -284,7 +284,9 @@ export default function POSCounter({
       return;
     }
 
-    const matchedCustomer = customers.find((c) => c.id === selectedCustomerId);
+    const matchedCustomer = customers.find(
+      (c) => (c.id || c._id) === selectedCustomerId
+    );
     const resolvedCustomerName = matchedCustomer
       ? matchedCustomer.name
       : customerName.trim() || "Walk-in Customer";
@@ -295,7 +297,7 @@ export default function POSCounter({
       invoiceNumber,
       date: new Date().toISOString().slice(0, 10),
       createdAt: new Date().toLocaleString(),
-      customerId: matchedCustomer?.id || null,
+      customerId: matchedCustomer ? matchedCustomer.id || matchedCustomer._id : null,
       customerName: resolvedCustomerName,
       customer: resolvedCustomerName,
       paymentMethod,
@@ -329,6 +331,8 @@ export default function POSCounter({
 
       setCart([]);
       setDiscountAmount(0);
+      setSelectedCustomerId("");
+      setCustomerName("Walk-in Customer");
       setStatusMessage(
         paymentMethod === "Due / Credit"
           ? `Invoice ${invoiceNumber} saved & ${formatMoney(
@@ -470,8 +474,9 @@ export default function POSCounter({
           </div>
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            {filteredProducts.map((item) => {
+            {filteredProducts.map((item, idx) => {
               const itemId = getItemId(item);
+              const rowKey = itemId || item.sku || `prod-${idx}`;
               const pharmacyFlag = isPharmacyProduct(item);
               const badgeLabel = pharmacyFlag
                 ? "Pharmacy"
@@ -479,7 +484,8 @@ export default function POSCounter({
               const unitPrice = getUnitPrice(item);
               const unitCost = getUnitCost(item);
               const currentStock = toNumber(item.stock ?? item.stockQty, 0);
-              const isLowStock = currentStock <= toNumber(item.reorderLevel, 10);
+              const isLowStock =
+                currentStock <= toNumber(item.reorderLevel ?? item.lowStockAlert, 10);
               const isNearExpiry =
                 item.expiry &&
                 new Date(item.expiry) <=
@@ -487,7 +493,7 @@ export default function POSCounter({
 
               return (
                 <button
-                  key={itemId}
+                  key={rowKey}
                   type="button"
                   onClick={() => addProductToCart(itemId)}
                   disabled={currentStock <= 0}
@@ -601,22 +607,25 @@ export default function POSCounter({
                   onChange={(e) => {
                     const id = e.target.value;
                     setSelectedCustomerId(id);
-                    const found = customers.find((c) => c.id === id);
+                    const found = customers.find((c) => (c.id || c._id) === id);
                     setCustomerName(found ? found.name : "Walk-in Customer");
                   }}
                   className="rounded-xl border border-emerald-500/20 bg-slate-950/90 px-3 py-2 text-xs text-white focus:border-emerald-400 focus:outline-none"
                 >
                   <option value="">Walk-in Customer</option>
-                  {customers.map((cus) => (
-                    <option key={cus.id} value={cus.id}>
-                      {cus.name} (Due:{" "}
-                      {formatMoney(cus.dueBalance, {
-                        fromCurrency: "USD",
-                        decimals: 2,
-                      })}
-                      )
-                    </option>
-                  ))}
+                  {customers.map((cus, idx) => {
+                    const cusKey = cus.id || cus._id || `cus-${idx}`;
+                    return (
+                      <option key={cusKey} value={cus.id || cus._id}>
+                        {cus.name} (Due:{" "}
+                        {formatMoney(cus.dueBalance, {
+                          fromCurrency: "USD",
+                          decimals: 2,
+                        })}
+                        )
+                      </option>
+                    );
+                  })}
                 </select>
 
                 <select
@@ -656,13 +665,14 @@ export default function POSCounter({
                   Scan a barcode or select a product to start billing.
                 </div>
               ) : (
-                cart.map((row) => {
+                cart.map((row, idx) => {
                   const rowId = getItemId(row);
+                  const rowKey = rowId || row.barcode || `cart-${idx}`;
                   const rowPrice = getUnitPrice(row);
                   const rowQty = toNumber(row.qty, 0);
                   return (
                     <div
-                      key={rowId}
+                      key={rowKey}
                       className="flex items-center justify-between gap-3 rounded-xl border border-white/5 bg-white/[0.03] p-3"
                     >
                       <div className="min-w-0 flex-1">

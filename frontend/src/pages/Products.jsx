@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   Package,
   AlertTriangle,
@@ -109,17 +109,55 @@ const formatUSD = (num) => {
   return `$${safe.toFixed(2)}`;
 };
 
+const normalizeProduct = (prod, index = 0) => {
+  const isPharmacy =
+    prod.isPharmacyItem === true ||
+    String(prod.category || prod.mode || "").toLowerCase() === "pharmacy" ||
+    String(prod.category || "").toLowerCase() === "medicine";
+
+  return {
+    id: prod.id || prod._id || `prd-sync-${index}`,
+    sku: prod.sku || `SKU-${100 + index}`,
+    barcode: prod.barcode || prod.sku || `8900000000${index}`,
+    name: prod.name || "Unnamed Item",
+    category: isPharmacy ? "Pharmacy" : "Retail",
+    meta:
+      prod.meta ||
+      prod.generic ||
+      `${isPharmacy ? "Pharmacy" : "Retail"} Catalog Item`,
+    unit: prod.unit || "Piece",
+    costPrice: Number(prod.costPrice ?? prod.purchasePrice ?? 0) || 0,
+    sellPrice:
+      Number(prod.sellPrice ?? prod.sellingPrice ?? prod.price ?? 0) || 0,
+    stock: Number(prod.stock ?? prod.stockQty ?? 0) || 0,
+    reorderLevel: Number(prod.reorderLevel ?? prod.lowStockAlert ?? 10) || 10,
+    targetStock:
+      Number(prod.targetStock ?? (prod.reorderLevel ?? 10) * 2) || 30,
+  };
+};
+
 export default function Products({
+  products,
   storeMode = "all",
   branches = ["Main Store", "Branch 2 (North)", "Branch 3 (City)"],
   activeBranch = "Main Store",
   onTransferStock,
 }) {
-  const [items, setItems] = useState(initialProducts);
+  const [items, setItems] = useState(() =>
+    Array.isArray(products) && products.length > 0
+      ? products.map(normalizeProduct)
+      : initialProducts
+  );
   const [searchQuery, setSearchQuery] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("all");
   const [showAddModalForm, setShowAddModalForm] = useState(false);
   const [bannerText, setBannerText] = useState("");
+
+  useEffect(() => {
+    if (Array.isArray(products) && products.length > 0) {
+      setItems(products.map(normalizeProduct));
+    }
+  }, [products]);
 
   // Barcode Label Print Preview Modal State
   const [labelProduct, setLabelProduct] = useState(null);
@@ -283,15 +321,17 @@ export default function Products({
   };
 
   const handleRestockSuggested = (productId, addQty) => {
+    const target = items.find((p) => p.id === productId);
+    if (!target) return;
+    const nextStock = target.stock + addQty;
+
     setItems((prev) =>
-      prev.map((prod) => {
-        if (prod.id !== productId) return prod;
-        const nextStock = prod.stock + addQty;
-        setBannerText(
-          `Restocked +${addQty} ${prod.unit} for ${prod.name}. New stock: ${nextStock} ${prod.unit}.`
-        );
-        return { ...prod, stock: nextStock };
-      })
+      prev.map((prod) =>
+        prod.id === productId ? { ...prod, stock: nextStock } : prod
+      )
+    );
+    setBannerText(
+      `Restocked +${addQty} ${target.unit} for ${target.name}. New stock: ${nextStock} ${target.unit}.`
     );
   };
 
@@ -767,9 +807,9 @@ export default function Products({
                   </td>
                 </tr>
               ) : (
-                enrichedItems.map((prod) => (
+                enrichedItems.map((prod, idx) => (
                   <tr
-                    key={prod.id}
+                    key={prod.id || `${prod.sku}-${idx}`}
                     className="transition hover:bg-emerald-950/30"
                   >
                     <td className="px-4 py-3.5">
@@ -857,7 +897,6 @@ export default function Products({
 
                     <td className="px-4 py-3.5 text-right">
                       <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
-                        {/* 1-Click Barcode Label Print Preview */}
                         <button
                           type="button"
                           onClick={() => openLabelModal(prod)}
@@ -868,7 +907,6 @@ export default function Products({
                           <span>Label</span>
                         </button>
 
-                        {/* 1-Click Branch Stock Transfer */}
                         <button
                           type="button"
                           onClick={() => openTransferModal(prod)}

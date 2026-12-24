@@ -6,7 +6,7 @@ const router = express.Router();
 
 router
   .route("/")
-  .get(verifyToken, authorizeRoles("admin", "cashier"), getBatches)
-  .post(verifyToken, authorizeRoles("admin", "cashier"), createBatch);
+  .get(verifyToken, authorizeRoles("Admin", "Manager", "Cashier", "Staff"), getBatches)
+  .post(verifyToken, authorizeRoles("Admin", "Manager"), createBatch);
 
 export default router;

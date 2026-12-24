@@ -1,14 +1,15 @@
-﻿# How to Setup — SmartxPOS Pro
+﻿# SmartxPOS Pro — Setup & Deployment Guide
 
-- Live Frontend: https://smartxpos-pro.vercel.app
-- Live Backend API: https://smartxpos-pro-backend.vercel.app
+## 1. VPS + Node.js + MongoDB Setup
+- Install Node.js (LTS) and MongoDB (or use MongoDB Atlas).
+- Configure `backend/.env` with `MONGO_URI`, `JWT_SECRET`, `PORT=5000`, and `ALLOWED_ORIGINS`.
+- Configure `frontend/.env` with `VITE_API_URL`.
 
-## Backend
-1. `cd backend && npm install`
-2. Set `MONGO_URI` and `PORT` in your environment.
-3. Run `npm start` or `node server.js`.
+## 2. PM2 + Nginx + SSL Setup
+- Run the backend under PM2 (`pm2 start backend/server.js --name smartxpos-api`).
+- Reverse-proxy `/api` via Nginx and enable HTTPS with Certbot/SSL.
 
-## Frontend
-1. `cd frontend && npm install`
-2. Set `VITE_API_URL=https://smartxpos-pro-backend.vercel.app`
-3. Run `npm run dev` or `npm run build`.
+## 3. Docker Compose Setup
+- From the project root (`Retail - Pharmacy`), run:
+  ```bash
+  docker compose up --build -d

@@ -40,14 +40,16 @@ export default function Dashboard({
     0
   );
   const totalDue = filteredSales.reduce(
-    (sum, s) => sum + (Number(s.due) || 0),
+    (sum, s) => sum + (Number(s.due ?? s.dueAmount) || 0),
     0
   );
   const lowStockItems = filteredProducts.filter(
-    (p) => (p.stock ?? 0) <= (p.reorderLevel ?? 10)
+    (p) => (p.stock ?? p.stockQty ?? 0) <= (p.reorderLevel ?? p.lowStockAlert ?? 10)
   );
   const inventoryValue = filteredProducts.reduce(
-    (sum, p) => sum + (Number(p.costPrice) || 0) * (Number(p.stock) || 0),
+    (sum, p) =>
+      sum +
+      (Number(p.costPrice) || 0) * (Number(p.stock ?? p.stockQty) || 0),
     0
   );
 
@@ -156,7 +158,7 @@ export default function Dashboard({
             </div>
             <button
               type="button"
-              onClick={() => onNavigate('pos')}
+              onClick={() => onNavigate?.('pos')}
               className="inline-flex cursor-pointer items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-500 text-slate-950 hover:bg-emerald-400 transition"
             >
               Open POS <ArrowUpRight className="w-3.5 h-3.5" />
@@ -181,36 +183,49 @@ export default function Dashboard({
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/5">
-                {filteredSales.map((sale, idx) => {
-                  const invNo =
-                    sale.invoiceNo || sale.invoiceNumber || `INV-${idx + 1}`;
-                  const cusName =
-                    sale.customer || sale.customerName || 'Walk-in Customer';
-                  const saleAmt = Number(sale.grandTotal ?? sale.total) || 0;
+                {filteredSales.length === 0 ? (
+                  <tr>
+                    <td
+                      colSpan={5}
+                      className="px-5 py-8 text-center text-xs"
+                      style={{ color: 'var(--text-secondary)' }}
+                    >
+                      No POS transactions recorded yet.
+                    </td>
+                  </tr>
+                ) : (
+                  filteredSales.map((sale, idx) => {
+                    const invNo =
+                      sale.invoiceNo || sale.invoiceNumber || `INV-${idx + 1}`;
+                    const rowKey = sale._id || sale.id || `${invNo}-${idx}`;
+                    const cusName =
+                      sale.customer || sale.customerName || 'Walk-in Customer';
+                    const saleAmt = Number(sale.grandTotal ?? sale.total) || 0;
 
-                  return (
-                    <tr key={invNo} className="hover:bg-white/5">
-                      <td className="px-5 py-3.5 font-medium text-emerald-400">
-                        {invNo}
-                      </td>
-                      <td className="px-5 py-3.5">{cusName}</td>
-                      <td className="px-5 py-3.5">
-                        <span className="px-2 py-0.5 rounded-full text-[11px] uppercase font-medium bg-white/10">
-                          {sale.mode || 'pos'}
-                        </span>
-                      </td>
-                      <td className="px-5 py-3.5 font-semibold text-emerald-300">
-                        {formatUSD(saleAmt)}
-                      </td>
-                      <td
-                        className="px-5 py-3.5 text-xs"
-                        style={{ color: 'var(--text-secondary)' }}
-                      >
-                        {sale.paymentMethod || 'Cash'}
-                      </td>
-                    </tr>
-                  );
-                })}
+                    return (
+                      <tr key={rowKey} className="hover:bg-white/5">
+                        <td className="px-5 py-3.5 font-medium text-emerald-400">
+                          {invNo}
+                        </td>
+                        <td className="px-5 py-3.5">{cusName}</td>
+                        <td className="px-5 py-3.5">
+                          <span className="px-2 py-0.5 rounded-full text-[11px] uppercase font-medium bg-white/10">
+                            {sale.mode || 'pos'}
+                          </span>
+                        </td>
+                        <td className="px-5 py-3.5 font-semibold text-emerald-300">
+                          {formatUSD(saleAmt)}
+                        </td>
+                        <td
+                          className="px-5 py-3.5 text-xs"
+                          style={{ color: 'var(--text-secondary)' }}
+                        >
+                          {sale.paymentMethod || 'Cash'}
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
               </tbody>
             </table>
           </div>
@@ -238,34 +253,40 @@ export default function Dashboard({
                   All items are well stocked right now.
                 </p>
               ) : (
-                lowStockItems.map((item) => (
-                  <div
-                    key={item.id}
-                    className="p-3 rounded-lg border flex items-center justify-between"
-                    style={{ borderColor: 'var(--border-color)' }}
-                  >
-                    <div>
-                      <p className="text-sm font-medium">{item.name}</p>
-                      <p
-                        className="text-xs mt-0.5"
-                        style={{ color: 'var(--text-secondary)' }}
-                      >
-                        Batch: {item.batchNumber || item.batch || 'N/A'} • Exp:{' '}
-                        {item.expiryDate || item.expiry || 'N/A'}
-                      </p>
+                lowStockItems.map((item, idx) => {
+                  const itemKey =
+                    item._id || item.id || item.sku || `low-${idx}`;
+                  const itemStock = item.stock ?? item.stockQty ?? 0;
+
+                  return (
+                    <div
+                      key={itemKey}
+                      className="p-3 rounded-lg border flex items-center justify-between"
+                      style={{ borderColor: 'var(--border-color)' }}
+                    >
+                      <div>
+                        <p className="text-sm font-medium">{item.name}</p>
+                        <p
+                          className="text-xs mt-0.5"
+                          style={{ color: 'var(--text-secondary)' }}
+                        >
+                          Batch: {item.batchNumber || item.batch || 'N/A'} • Exp:{' '}
+                          {item.expiryDate || item.expiry || 'N/A'}
+                        </p>
+                      </div>
+                      <span className="px-2.5 py-1 rounded-md text-xs font-bold bg-rose-500/15 text-rose-400">
+                        {itemStock} {item.unit || 'pcs'}
+                      </span>
                     </div>
-                    <span className="px-2.5 py-1 rounded-md text-xs font-bold bg-rose-500/15 text-rose-400">
-                      {item.stock} {item.unit}
-                    </span>
-                  </div>
-                ))
+                  );
+                })
               )}
             </div>
           </div>
 
           <button
             type="button"
-            onClick={() => onNavigate('products')}
+            onClick={() => onNavigate?.('products')}
             className="mt-5 w-full cursor-pointer py-2 rounded-lg border text-xs font-semibold hover:border-emerald-500/50 transition"
             style={{ borderColor: 'var(--border-color)' }}
           >

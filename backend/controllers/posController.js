@@ -16,6 +16,16 @@ const generateInvoiceNumber = () => {
 
 const ALLOWED_PAYMENT_METHODS = new Set(["cash", "card", "mobile_banking", "mixed", "due"]);
 
+async function abortAndEnd(session) {
+  try {
+    if (session.inTransaction()) {
+      await session.abortTransaction();
+    }
+  } finally {
+    session.endSession();
+  }
+}
+
 // @desc    Create a new POS sale / checkout (scoped to storeId)
 // @route   POST /api/pos/checkout
 export const createSale = async (req, res, next) => {
@@ -25,8 +35,7 @@ export const createSale = async (req, res, next) => {
   try {
     const storeId = req.user?.storeId;
     if (!storeId) {
-      await session.abortTransaction();
-      session.endSession();
+      await abortAndEnd(session);
       return res.status(403).json({ success: false, message: "Missing store scope" });
     }
 
@@ -42,8 +51,7 @@ export const createSale = async (req, res, next) => {
     } = req.body || {};
 
     if (!Array.isArray(items) || items.length === 0) {
-      await session.abortTransaction();
-      session.endSession();
+      await abortAndEnd(session);
       return res.status(400).json({
         success: false,
         message: "Cart items are required to complete a sale",
@@ -55,116 +63,131 @@ export const createSale = async (req, res, next) => {
 
     for (const item of items) {
       if (!item?.productId || !isValidObjectId(item.productId)) {
-        await session.abortTransaction();
-        session.endSession();
+        await abortAndEnd(session);
         return res.status(400).json({
           success: false,
           message: "Invalid productId in cart",
         });
       }
 
-      const product = await Product.findOne({ _id: item.productId, storeId }).session(session);
-      if (!product) {
-        await session.abortTransaction();
-        session.endSession();
+      const qty = Number(item.quantity ?? 1);
+      if (!Number.isFinite(qty) || qty <= 0) {
+        await abortAndEnd(session);
+        return res.status(400).json({
+          success: false,
+          message: "Invalid quantity in cart",
+        });
+      }
+
+      const existingProduct = await Product.findOne({ _id: item.productId, storeId }).session(session);
+      if (!existingProduct) {
+        await abortAndEnd(session);
         return res.status(404).json({
           success: false,
           message: `Product not found: ${item.productId}`,
         });
       }
 
-      const qty = Number(item.quantity ?? 1);
-      if (!Number.isFinite(qty) || qty <= 0) {
-        await session.abortTransaction();
-        session.endSession();
-        return res.status(400).json({
-          success: false,
-          message: `Invalid quantity for ${product.name}`,
-        });
-      }
-
-      if (product.stockQty < qty) {
-        await session.abortTransaction();
-        session.endSession();
-        return res.status(400).json({
-          success: false,
-          message: `Insufficient stock for ${product.name} (Available: ${product.stockQty})`,
-        });
-      }
-
       let batchDoc = null;
       if (item.batchId) {
         if (!isValidObjectId(item.batchId)) {
-          await session.abortTransaction();
-          session.endSession();
+          await abortAndEnd(session);
           return res.status(400).json({ success: false, message: "Invalid batchId" });
         }
 
         batchDoc = await Batch.findOne({ _id: item.batchId, storeId }).session(session);
         if (!batchDoc) {
-          await session.abortTransaction();
-          session.endSession();
+          await abortAndEnd(session);
           return res.status(404).json({
             success: false,
-            message: `Batch not found for ${product.name}`,
+            message: `Batch not found for ${existingProduct.name}`,
           });
         }
-        if (batchDoc.product.toString() !== product._id.toString()) {
-          await session.abortTransaction();
-          session.endSession();
+        if (batchDoc.product.toString() !== existingProduct._id.toString()) {
+          await abortAndEnd(session);
           return res.status(400).json({
             success: false,
-            message: `Batch ${batchDoc.batchNumber} does not belong to ${product.name}`,
+            message: `Batch ${batchDoc.batchNumber} does not belong to ${existingProduct.name}`,
           });
         }
         if (batchDoc.expiryDate && new Date(batchDoc.expiryDate) < new Date()) {
-          await session.abortTransaction();
-          session.endSession();
+          await abortAndEnd(session);
           return res.status(400).json({
             success: false,
-            message: `Batch ${batchDoc.batchNumber} for ${product.name} is expired`,
+            message: `Batch ${batchDoc.batchNumber} for ${existingProduct.name} is expired`,
           });
         }
-        if (batchDoc.quantity < qty) {
-          await session.abortTransaction();
-          session.endSession();
-          return res.status(400).json({
+
+        const updatedBatch = await Batch.findOneAndUpdate(
+          {
+            _id: batchDoc._id,
+            storeId,
+            quantity: { $gte: qty },
+          },
+          [
+            {
+              $set: {
+                quantity: { $subtract: ["$quantity", qty] },
+                status: {
+                  $cond: [{ $lte: [{ $subtract: ["$quantity", qty] }, 0] }, "depleted", "$status"],
+                },
+              },
+            },
+          ],
+          { new: true, session }
+        );
+
+        if (!updatedBatch) {
+          await abortAndEnd(session);
+          return res.status(409).json({
             success: false,
-            message: `Insufficient batch stock for ${product.name} (Batch: ${batchDoc.batchNumber})`,
+            message: `Insufficient batch stock for ${existingProduct.name} (Batch: ${batchDoc.batchNumber})`,
           });
         }
       }
 
-      // Server-authoritative unit price (never trust arbitrary client override unless positive number)
-      const rawUnitPrice = item.unitPrice !== undefined ? Number(item.unitPrice) : product.sellingPrice;
-      const unitPrice = Number.isFinite(rawUnitPrice) && rawUnitPrice >= 0 ? rawUnitPrice : product.sellingPrice;
+      // Atomic stock decrement inside transaction (prevents race condition / negative stock)
+      const updatedProduct = await Product.findOneAndUpdate(
+        {
+          _id: existingProduct._id,
+          storeId,
+          stockQty: { $gte: qty },
+        },
+        {
+          $inc: { stockQty: -qty },
+        },
+        { new: true, session }
+      );
+
+      if (!updatedProduct) {
+        await abortAndEnd(session);
+        return res.status(409).json({
+          success: false,
+          message: `Insufficient stock for ${existingProduct.name}`,
+        });
+      }
+
+      const rawUnitPrice =
+        item.unitPrice !== undefined ? Number(item.unitPrice) : updatedProduct.sellingPrice;
+      const unitPrice =
+        Number.isFinite(rawUnitPrice) && rawUnitPrice >= 0
+          ? rawUnitPrice
+          : updatedProduct.sellingPrice;
       const itemDiscount = Math.max(0, Number(item.discount || 0));
       const lineTotal = Math.max(0, unitPrice * qty - itemDiscount);
 
       calculatedSubtotal += lineTotal;
 
       processedItems.push({
-        product: product._id,
+        product: updatedProduct._id,
         batch: batchDoc ? batchDoc._id : undefined,
         batchNumber: batchDoc ? batchDoc.batchNumber : undefined,
-        name: product.name,
+        name: updatedProduct.name,
         quantity: qty,
         unitPrice,
         discount: itemDiscount,
         subtotal: lineTotal,
       });
-
-      product.stockQty -= qty;
-      await product.save({ session });
-
-      if (batchDoc) {
-        batchDoc.quantity -= qty;
-        if (batchDoc.quantity <= 0) {
-          batchDoc.quantity = 0;
-          batchDoc.status = "depleted";
-        }
-        await batchDoc.save({ session });
-      }
     }
 
     const cleanDiscount = Math.max(0, Number(discountAmount || 0));
@@ -175,27 +198,38 @@ export const createSale = async (req, res, next) => {
     const saleStatus = dueAmount > 0 ? "partial" : "completed";
     const safePaymentMethod = ALLOWED_PAYMENT_METHODS.has(paymentMethod) ? paymentMethod : "cash";
 
-    const [sale] = await Sale.create(
-      [
-        {
-          storeId,
-          invoiceNumber: generateInvoiceNumber(),
-          items: processedItems,
-          subtotal: calculatedSubtotal,
-          discountAmount: cleanDiscount,
-          taxAmount: cleanTax,
-          grandTotal,
-          paidAmount: cleanPaid,
-          dueAmount,
-          paymentMethod: safePaymentMethod,
-          status: saleStatus,
-          customerName: String(customerName || "").trim(),
-          customerPhone: String(customerPhone || "").trim(),
-          notes: String(notes || "").trim(),
-        },
-      ],
-      { session }
-    );
+    let sale;
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      try {
+        [sale] = await Sale.create(
+          [
+            {
+              storeId,
+              invoiceNumber: generateInvoiceNumber(),
+              items: processedItems,
+              subtotal: calculatedSubtotal,
+              discountAmount: cleanDiscount,
+              taxAmount: cleanTax,
+              grandTotal,
+              paidAmount: cleanPaid,
+              dueAmount,
+              paymentMethod: safePaymentMethod,
+              status: saleStatus,
+              customerName: String(customerName || "").trim(),
+              customerPhone: String(customerPhone || "").trim(),
+              notes: String(notes || "").trim(),
+            },
+          ],
+          { session }
+        );
+        break;
+      } catch (err) {
+        if (err?.code === 11000 && attempt < 2) {
+          continue;
+        }
+        throw err;
+      }
+    }
 
     await session.commitTransaction();
     session.endSession();
@@ -205,8 +239,7 @@ export const createSale = async (req, res, next) => {
       data: sale,
     });
   } catch (error) {
-    await session.abortTransaction();
-    session.endSession();
+    await abortAndEnd(session);
     return next(error);
   }
 };

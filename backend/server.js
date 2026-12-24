@@ -12,9 +12,25 @@ dotenv.config();
 
 const app = express();
 
-app.use(cors());
-app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
+const allowedOrigins = (process.env.ALLOWED_ORIGINS || "")
+  .split(",")
+  .map((o) => o.trim())
+  .filter(Boolean);
+
+app.use(
+  cors({
+    origin: (origin, callback) => {
+      if (!origin || allowedOrigins.length === 0 || allowedOrigins.includes(origin)) {
+        return callback(null, true);
+      }
+      return callback(new Error("Not allowed by CORS"));
+    },
+    credentials: true,
+  })
+);
+
+app.use(express.json({ limit: "1mb" }));
+app.use(express.urlencoded({ extended: true, limit: "1mb" }));
 
 // Ensure DB is connected before handling API requests on Vercel serverless
 app.use(async (req, res, next) => {
@@ -22,12 +38,19 @@ app.use(async (req, res, next) => {
     await connectDB();
     next();
   } catch (err) {
-    next(err);
+    res.status(503).json({
+      success: false,
+      message: "Database connection unavailable",
+    });
   }
 });
 
 app.get("/", (req, res) => {
   res.json({ success: true, message: "SmartxPOS Pro API is running" });
+});
+
+app.get("/api/health", (req, res) => {
+  res.status(200).json({ success: true, status: "ok" });
 });
 
 app.use("/api/auth", authRoutes);
@@ -36,7 +59,7 @@ app.use("/api/pos", posRoutes);
 app.use("/api/batches", batchRoutes);
 
 // 404 handler for unmatched routes
-app.use((req, res, next) => {
+app.use((req, res) => {
   res.status(404).json({
     success: false,
     message: `Route not found: ${req.method} ${req.originalUrl}`,
