@@ -5,21 +5,9 @@ import {
   getSaleById,
 } from "../controllers/posController.js";
 import { verifyToken, authorizeRoles } from "../middleware/authMiddleware.js";
+import { attachStoreScope } from "../middleware/storeScopeMiddleware.js";
 
 const router = express.Router();
-
-const attachStoreScope = (req, _res, next) => {
-  if (req.user?.storeId) {
-    req.storeId = req.user.storeId;
-    if (req.method === "GET" && !req.query.storeId) {
-      req.query.storeId = req.user.storeId;
-    }
-    if (req.method === "POST" && req.body && !req.body.storeId) {
-      req.body.storeId = req.user.storeId;
-    }
-  }
-  next();
-};
 
 router.post(
   "/checkout",
