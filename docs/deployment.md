@@ -1,37 +1,13 @@
-# SmartxPOS Pro Deployment Guide
+# Deployment Guide — SmartxPOS Pro
 
-## Architecture & Live Endpoints
-- **Frontend (Vercel):** https://smartxpos-pro.vercel.app/
-- **Backend (Vercel):** https://smartxpos-pro-backend.vercel.app
-- **Database:** MongoDB Atlas
-- **Repository:** https://github.com/SUZON202/smartxpos-pro
+## Vercel Deployment
+- **Frontend (`smartxpos-pro.vercel.app`):** Root `frontend`, build `npm run build`, `VITE_API_URL` pointing to backend API.
+- **Backend (`smartxpos-pro-backend.vercel.app`):** Root `backend`, configured via `vercel.json`. Keep `.env` out of Git; set `MONGODB_URI`, `JWT_SECRET`, `CORS_ORIGIN`, `ALLOWED_ORIGINS`, and `DEMO_LOGIN_ENABLED` in Vercel Project Settings.
 
-## Environment Variables
-### Backend (`backend/.env` / Vercel Project Settings)
-- `MONGO_URI` — MongoDB Atlas connection string
-- `PORT` — Server port (default: `5000`)
-- `JWT_SECRET` — Secret key for authentication tokens
-- `NODE_ENV` — `production`
+## Docker Compose
+- Uses `mongo` (with healthcheck & volume), `seed`, `backend`, and `frontend` services defined in `docker-compose.yml`.
 
-### Frontend (`frontend/.env` / Vercel Project Settings)
-- `VITE_API_URL` — Backend base URL (`https://smartxpos-pro-backend.vercel.app`)
-
-## Local Setup & Run
-1. Install dependencies in `backend` and `frontend`:
-   - `cd backend && npm ci`
-   - `cd ../frontend && npm ci`
-2. Configure environment variables from `backend/.env.example` and frontend `.env` (never commit real `.env` files or secrets).
-3. Start the backend server:
-   - `cd backend && npm start`
-4. Run the frontend in development or production build:
-   - `cd frontend && npm run dev`
-   - `cd frontend && npm run build`
-
-## Database Indexes & Seed
-- Ensure MongoDB indexes before heavy traffic using `database/indexes.js` (`ensureIndexes()`) and `database/schema-indexes.js`.
-- Seed initial demo data with `database/seed.js` if starting from an empty database.
-
-## Verification Checklist
-- Confirm `GET /api/products` and `GET /api/batches` return HTTP 200.
-- Test POS billing, FEFO batch/expiry deduction, customer due/loyalty balances, and receipt output on `https://smartxpos-pro.vercel.app/`.
-- Exclude `node_modules`, `dist`, `build`, and `.env` when creating the Vibe96 submission ZIP archive.
+## Post-Deploy Checklist
+- Verify demo login works on live URL
+- Confirm FEFO batch deduction, dues, and loyalty points persist in MongoDB
+- Confirm `storeId` scoping blocks cross-store access

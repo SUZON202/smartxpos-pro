@@ -1,15 +1,19 @@
-﻿# SmartxPOS Pro — Setup & Deployment Guide
+﻿# How to Setup — SmartxPOS Pro
 
-## 1. VPS + Node.js + MongoDB Setup
-- Install Node.js (LTS) and MongoDB (or use MongoDB Atlas).
-- Configure `backend/.env` with `MONGO_URI`, `JWT_SECRET`, `PORT=5000`, and `ALLOWED_ORIGINS`.
-- Configure `frontend/.env` with `VITE_API_URL`.
+## Prerequisites
+- Node.js >= 20
+- npm
+- MongoDB Atlas URI or Docker Desktop (for local `mongo:7` container)
 
-## 2. PM2 + Nginx + SSL Setup
-- Run the backend under PM2 (`pm2 start backend/server.js --name smartxpos-api`).
-- Reverse-proxy `/api` via Nginx and enable HTTPS with Certbot/SSL.
+## Environment Variables (`backend/.env.example`)
+- `NODE_ENV`, `PORT`, `MONGODB_URI`, `JWT_SECRET`, `JWT_EXPIRES_IN`
+- `CORS_ORIGIN`, `ALLOWED_ORIGINS` (keep aligned with frontend origin)
+- `DEMO_LOGIN_ENABLED`, `DEMO_ADMIN_EMAIL`, `DEMO_ADMIN_PASSWORD`
 
-## 3. Docker Compose Setup
-- From the project root (`Retail - Pharmacy`), run:
-  ```bash
-  docker compose up --build -d
+## Database Indexes & Seeding
+- Run `node database/indexes.js` (idempotent index creation)
+- Run `node database/seed.js` to populate demo users, near-expiry batches, dues, and loyalty records
+
+## Verification
+- Backend unit tests: `npm --prefix backend test`
+- Frontend build: `npm --prefix frontend run build`

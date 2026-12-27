@@ -1,8 +1,44 @@
 ﻿services:
+  mongo:
+    image: mongo:7
+    container_name: smartxpos-mongo
+    restart: unless-stopped
+    ports:
+      - "27017:27017"
+    environment:
+      MONGO_INITDB_DATABASE: smartxpos_pro
+    volumes:
+      - mongo_data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.runCommand({ ping: 1 })"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  seed:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: smartxpos-seed
+    working_dir: /app
+    volumes:
+      - ./database:/app/database:ro
+    env_file:
+      - ./backend/.env
+    environment:
+      NODE_ENV: production
+      MONGODB_URI: mongodb://mongo:27017/smartxpos_pro
+    command: ["sh", "-c", "node /app/database/indexes.js && node /app/database/seed.js"]
+    depends_on:
+      mongo:
+        condition: service_healthy
+    restart: "no"
+
   backend:
     build:
       context: ./backend
       dockerfile: Dockerfile
+    container_name: smartxpos-backend
     ports:
       - "5000:5000"
     env_file:
@@ -10,6 +46,10 @@
     environment:
       NODE_ENV: production
       PORT: "5000"
+      MONGODB_URI: mongodb://mongo:27017/smartxpos_pro
+    depends_on:
+      mongo:
+        condition: service_healthy
     restart: unless-stopped
 
   frontend:
@@ -23,3 +63,6 @@
     depends_on:
       - backend
     restart: unless-stopped
+
+volumes:
+  mongo_data:
